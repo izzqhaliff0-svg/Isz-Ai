@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#081426">
+  <meta name="description" content="isz AI - pembantu suara dan kamera">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>isz AI</title>
+  <style>
+    :root{color-scheme:dark;--bg:#081426;--panel:#12233b;--line:#29415f;--blue:#69c5ff;--text:#f4f8ff;--muted:#a8bad0}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#17345a 0,#081426 48%);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);min-height:100vh}
+    main{max-width:720px;margin:auto;padding:18px 16px 36px}.top{display:flex;justify-content:space-between;align-items:center}
+    h1{font-size:28px;letter-spacing:.3px;color:var(--blue);margin:8px 0}.tag{font-size:12px;color:#b9e4ff;border:1px solid #38668e;border-radius:99px;padding:6px 10px}
+    .hero{text-align:center;padding:22px 0 14px}.orb{width:124px;height:124px;border-radius:50%;margin:4px auto 16px;background:radial-gradient(circle at 35% 30%,#e1fbff,#64caff 20%,#3569d6 52%,#18234d 75%);box-shadow:0 0 35px #299bff88, inset -10px -12px 25px #09142d;position:relative}
+    .orb:after{content:"";position:absolute;inset:12px;border:1px solid #d7f5ff88;border-radius:50%}
+    .hero h2{margin:0 0 5px;font-size:22px}.muted{color:var(--muted);font-size:14px}
+    .panel{background:#10213aee;border:1px solid var(--line);border-radius:18px;padding:14px;margin:13px 0}
+    .chat{min-height:170px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+    .bubble{padding:11px 13px;border-radius:14px;max-width:90%;line-height:1.4;font-size:14px;white-space:pre-wrap}
+    .bot{background:#1b3555;align-self:flex-start}.user{background:#245b91;align-self:flex-end}
+    textarea{width:100%;resize:vertical;min-height:64px;border-radius:12px;background:#09182c;border:1px solid var(--line);color:white;padding:12px;font:inherit}
+    button,select{border:1px solid #39648b;background:#183657;color:white;border-radius:12px;padding:11px 13px;font:inherit}
+    button.primary{background:linear-gradient(135deg,#187ac0,#3154b9);border:0;font-weight:650}
+    button:disabled{opacity:.45}.controls{display:flex;gap:8px;flex-wrap:wrap}.controls button{flex:1}
+    .row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row select{flex:1;min-width:140px}
+    video{width:100%;max-height:290px;object-fit:cover;border-radius:12px;background:#030914}canvas{display:none}
+    .hint{font-size:12px;color:#a8bad0;line-height:1.5}.status{font-size:12px;color:#8dd5ff;margin-top:8px;min-height:18px}
+    footer{text-align:center;color:#7890aa;font-size:11px;padding:14px}
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>isz AI</h1><span class="tag">VOICE + VISION</span></div>
+  <section class="hero">
+    <div class="orb" aria-hidden="true"></div>
+    <h2>Hai! Saya isz AI.</h2>
+    <div class="muted">Tanya soalan, tunjuk objek, dan cari idea baharu.</div>
+  </section>
+
+  <section class="panel">
+    <div class="chat" id="chat" aria-live="polite">
+      <div class="bubble bot">Hai! Saya isz AI. Tulis atau cakap apa yang awak mahu tahu. Awak juga boleh buka kamera untuk tunjuk sesuatu objek.</div>
+    </div>
+    <textarea id="prompt" placeholder="Contoh: Apa idea kreatif untuk objek ini?"></textarea>
+    <div class="controls" style="margin-top:9px">
+      <button id="talkBtn">🎙️ Cakap</button>
+      <button id="sendBtn" class="primary">Hantar</button>
+    </div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="panel">
+    <strong>📷 Kamera objek</strong>
+    <p class="hint">Tekan mula kamera, halakan pada objek, kemudian ambil gambar. Prototaip ini belum menghantar gambar kepada AI sehingga pelayan AI disambungkan.</p>
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="controls" style="margin-top:9px">
+      <button id="cameraBtn">Buka kamera</button>
+      <button id="snapBtn" disabled>Ambil gambar</button>
+      <button id="stopBtn" disabled>Hentikan</button>
+    </div>
+    <div class="status" id="cameraStatus"></div>
+  </section>
+
+  <section class="panel">
+    <strong>🔊 Suara jawapan</strong>
+    <p class="hint">Pilih suara yang tersedia pada telefon. Pilihan lelaki/perempuan bergantung pada suara yang dipasang dalam Android.</p>
+    <div class="row" style="margin-top:9px">
+      <select id="voiceSelect" aria-label="Pilih suara"><option value="">Suara automatik</option></select>
+      <button id="testVoice">Uji suara</button>
+    </div>
+  </section>
+  <footer>isz AI • Prototaip awal untuk Android</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const chat=$('chat');
+let stream=null, capturedImage=null, voices=[];
+function bubble(text,who='bot'){const el=document.createElement('div');el.className='bubble '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;}
+function setStatus(t){$('status').textContent=t;}
+function speak(text){
+  if(!('speechSynthesis' in window)){setStatus('Fungsi suara tidak disokong oleh pelayar ini.');return;}
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ms-MY';
+  const v=voices.find(x=>x.name===$('voiceSelect').value);if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+function loadVoices(){voices=speechSynthesis.getVoices();$('voiceSelect').innerHTML='<option value="">Suara automatik</option>';voices.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';$('voiceSelect').appendChild(o);});}
+if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices;}
+$('testVoice').onclick=()=>speak('Hai, saya isz AI. Apa yang boleh saya bantu?');
+
+async function askAI(text){
+  if(!text.trim())return;
+  bubble(text,'user');$('prompt').value='';setStatus('isz AI sedang berfikir…');
+  try{
+    // Sambungkan endpoint backend sendiri di sini. Jangan letak API key rahsia dalam fail ini.
+    const endpoint='';
+    if(endpoint){
+      const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,image:capturedImage})});
+      if(!r.ok)throw new Error('Pelayan AI tidak dapat dihubungi.');
+      const data=await r.json();const answer=data.reply||'Maaf, saya belum mendapat jawapan.';
+      bubble(answer);speak(answer);setStatus('');capturedImage=null;return;
+    }
+    const demo='Saya faham. Untuk beri cadangan yang tepat, saya perlukan sambungan enjin AI dalam talian. Buat masa ini, prototaip isz AI sudah boleh menguji mikrofon, kamera dan suara jawapan.\\n\\nSoalan awak: '+text+'\\n\\nLangkah seterusnya ialah sambungkan pelayan AI yang selamat.';
+    bubble(demo);speak(demo);setStatus('Mod prototaip: enjin AI dalam talian belum disambungkan.');
+  }catch(e){bubble('Maaf, sambungan gagal. Cuba lagi kemudian.');setStatus(e.message);}
+}
+$('sendBtn').onclick=()=>askAI($('prompt').value);
+$('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askAI($('prompt').value);}});
+const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('talkBtn').onclick=()=>{
+  if(!SpeechRecognition){setStatus('Pengecaman suara tidak tersedia. Cuba Chrome pada Android.');return;}
+  const rec=new SpeechRecognition();rec.lang='ms-MY';rec.interimResults=false;rec.maxAlternatives=1;
+  setStatus('Sedang mendengar…');rec.onresult=e=>{$('prompt').value=e.results[0][0].transcript;setStatus('Suara berjaya ditukar kepada teks. Tekan Hantar.');};
+  rec.onerror=()=>setStatus('Mikrofon tidak dapat digunakan. Semak kebenaran mikrofon.');rec.onend=()=>{};
+  rec.start();
+};
+$('cameraBtn').onclick=async()=>{
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});$('video').srcObject=stream;$('snapBtn').disabled=false;$('stopBtn').disabled=false;$('cameraStatus').textContent='Kamera aktif.';}
+  catch(e){$('cameraStatus').textContent='Kamera gagal dibuka. Benarkan akses kamera dan gunakan laman HTTPS.';}
+};
+$('snapBtn').onclick=()=>{
+  const v=$('video'),c=$('canvas');if(!v.videoWidth)return;
+  c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);capturedImage=c.toDataURL('image/jpeg',.78);
+  $('cameraStatus').textContent='Gambar diambil. Tulis soalan tentang objek dan tekan Hantar.';
+  $('prompt').value='Tolong kenal pasti objek dalam gambar dan berikan idea atau cadangan yang sesuai.';
+};
+$('stopBtn').onclick=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('snapBtn').disabled=true;$('stopBtn').disabled=true;$('cameraStatus').textContent='Kamera dihentikan.';};
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
